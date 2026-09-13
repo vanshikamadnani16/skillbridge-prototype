@@ -53,13 +53,13 @@ export const defaultStudentProfile = {
   graduationYear: '2027',
   coursework: 'Data Structures, DBMS, Operating Systems, Machine Learning, Computer Networks, Algorithms',
   skills: [
-    { id: 'skill-cpp', name: 'C++', proficiency: 'Advanced' },
-    { id: 'skill-java', name: 'Java', proficiency: 'Intermediate' },
-    { id: 'skill-python', name: 'Python', proficiency: 'Advanced' },
-    { id: 'skill-react', name: 'React', proficiency: 'Intermediate' },
-    { id: 'skill-sql', name: 'SQL', proficiency: 'Intermediate' },
-    { id: 'skill-dsa', name: 'Data Structures', proficiency: 'Advanced' },
-    { id: 'skill-ml', name: 'Machine Learning', proficiency: 'Beginner' },
+    { id: 'skill-cpp', name: 'C++', proficiency: 'Advanced', status: 'verified', verified: true, assessmentCompleted: true, score: 86, percentage: 86, skillGaps: [], recommendations: [], category: 'programming' },
+    { id: 'skill-java', name: 'Java', proficiency: 'Intermediate', status: 'assessment-required', verified: false, assessmentCompleted: false, score: null, percentage: null, skillGaps: [], recommendations: [], category: 'programming' },
+    { id: 'skill-python', name: 'Python', proficiency: 'Intermediate', status: 'verified', verified: true, assessmentCompleted: true, score: 72, percentage: 72, skillGaps: ['OOP', 'File Handling'], recommendations: ['Classes and Objects', 'Inheritance and Polymorphism', 'Exception Handling', 'File Handling'], category: 'programming' },
+    { id: 'skill-react', name: 'React', proficiency: 'Intermediate', status: 'assessment-required', verified: false, assessmentCompleted: false, score: null, percentage: null, skillGaps: [], recommendations: [], category: 'web-development' },
+    { id: 'skill-sql', name: 'SQL', proficiency: 'Advanced', status: 'verified', verified: true, assessmentCompleted: true, score: 91, percentage: 91, skillGaps: [], recommendations: [], category: 'database' },
+    { id: 'skill-dsa', name: 'Data Structures', proficiency: 'Advanced', status: 'verified', verified: true, assessmentCompleted: true, score: 90, percentage: 90, skillGaps: [], recommendations: [], category: 'dsa' },
+    { id: 'skill-ml', name: 'Machine Learning', proficiency: 'Beginner', status: 'assessment-required', verified: false, assessmentCompleted: false, score: null, percentage: null, skillGaps: [], recommendations: [], category: 'ai-ml' },
   ],
   projects: [
     {

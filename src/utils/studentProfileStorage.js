@@ -46,6 +46,13 @@ export function normalizeSkill(skill, index = 0) {
       name: trimmed,
       proficiency: 'Intermediate',
       category: 'programming',
+      status: 'assessment-required',
+      assessmentCompleted: false,
+      verified: false,
+      score: null,
+      percentage: null,
+      skillGaps: [],
+      recommendations: [],
     }
   }
   const name = String(skill.name || '').trim()
@@ -67,7 +74,22 @@ export function normalizeSkill(skill, index = 0) {
     }
   }
   const category = normalizeProfileSkillCategory(skill.category)
-  return { id, name, proficiency, category }
+  const status = skill.status || (skill.verified || skill.assessmentCompleted ? 'verified' : 'assessment-required')
+  const assessmentCompleted = Boolean(skill.assessmentCompleted || skill.verified || skill.score || skill.percentage)
+  const isVerified = Boolean(skill.verified || status === 'verified')
+  return {
+    id,
+    name,
+    proficiency,
+    category,
+    status,
+    verified: isVerified,
+    assessmentCompleted,
+    score: typeof skill.score === 'number' ? skill.score : skill.score || null,
+    percentage: typeof skill.percentage === 'number' ? skill.percentage : skill.percentage || null,
+    skillGaps: Array.isArray(skill.skillGaps) ? skill.skillGaps : [],
+    recommendations: Array.isArray(skill.recommendations) ? skill.recommendations : [],
+  }
 }
 
 export function normalizeProject(project, index = 0) {

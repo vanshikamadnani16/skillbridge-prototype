@@ -37,6 +37,12 @@ import {
   resetStudentProfile,
   saveStudentProfile,
 } from '../utils/studentProfileStorage.js'
+import {
+  classifyProficiency,
+  getAssessmentQuestions,
+  scoreAssessment,
+  skillGapRecommendation,
+} from '../utils/verifiedSkillAssessment.js'
 
 const navItems = [
   { to: '/dashboard/student', label: '← Back to Dashboard' },
@@ -55,6 +61,12 @@ export default function StudentProfile() {
   const [newSkillProficiency, setNewSkillProficiency] = useState('Intermediate')
   const [showResumeModal, setShowResumeModal] = useState(false)
   const [toastMessage, setToastMessage] = useState(null)
+  const [assessmentSkill, setAssessmentSkill] = useState(null)
+  const [assessmentQuestions, setAssessmentQuestions] = useState([])
+  const [assessmentAnswers, setAssessmentAnswers] = useState({})
+  const [assessmentQuestionIndex, setAssessmentQuestionIndex] = useState(0)
+  const [assessmentSubmitted, setAssessmentSubmitted] = useState(false)
+  const [assessmentResult, setAssessmentResult] = useState(null)
 
   // Project form modal / expand state
   const [showAddProject, setShowAddProject] = useState(false)
@@ -87,7 +99,6 @@ export default function StudentProfile() {
     const trimmed = String(name || '').trim()
     if (!trimmed) return
 
-    // Check if skill already exists case-insensitively
     const exists = (profile.skills || []).some(
       (s) => s?.name && s.name.trim().toLowerCase() === trimmed.toLowerCase(),
     )
@@ -104,6 +115,14 @@ export default function StudentProfile() {
       id: uniqueId,
       name: trimmed,
       proficiency: proficiency || 'Intermediate',
+      status: 'assessment-required',
+      verified: false,
+      assessmentCompleted: false,
+      score: null,
+      percentage: null,
+      skillGaps: [],
+      recommendations: [],
+      category: 'programming',
     }
 
     setProfile((prev) => ({
@@ -228,7 +247,111 @@ export default function StudentProfile() {
     }))
   }
 
+  const handleAssessmentAnswer = (questionId, option) => {
+    setAssessmentAnswers((previous) => ({
+      ...previous,
+      [questionId]: option,
+    }))
+  }
+
   // Save profile handler
+  const openAssessment = (skill) => {
+    const questions = getAssessmentQuestions(skill.name)
+    setAssessmentSkill(skill)
+    setAssessmentQuestions(questions)
+    setAssessmentAnswers({})
+    setAssessmentQuestionIndex(0)
+    setAssessmentSubmitted(false)
+    setAssessmentResult(null)
+  }
+
+  const submitAssessment = () => {
+    if (!assessmentSkill || assessmentQuestions.length === 0) {
+      setToastMessage({
+        type: 'warning',
+        text: 'No assessment is currently available for this skill.',
+      })
+      return
+    }
+
+    const evaluation = scoreAssessment(assessmentQuestions, assessmentAnswers)
+    const proficiency = classifyProficiency(evaluation.percentage)
+    const gapReport = skillGapRecommendation(
+      assessmentSkill.name,
+      assessmentQuestions,
+      assessmentAnswers,
+    )
+
+    const updatedSkill = {
+      ...assessmentSkill,
+      verified: true,
+      assessmentCompleted: true,
+      status: 'verified',
+      score: evaluation.score,
+      percentage: evaluation.percentage,
+      proficiency,
+      skillGaps: gapReport.gaps,
+      recommendations: gapReport.recommendations,
+    }
+
+    const updatedSkills = (profile.skills || []).map((skill) => {
+      if (skill?.name?.trim().toLowerCase() === assessmentSkill.name.trim().toLowerCase()) {
+        return updatedSkill
+      }
+      return skill
+    })
+
+    const nextProfile = { ...profile, skills: updatedSkills }
+    setProfile(nextProfile)
+    saveStudentProfile(nextProfile)
+
+    setAssessmentSubmitted(true)
+    setAssessmentResult({
+      skill: assessmentSkill.name,
+      score: evaluation.score,
+      total: evaluation.total,
+      percentage: evaluation.percentage,
+      proficiency,
+      skillGaps: gapReport.gaps,
+      recommendations: gapReport.recommendations,
+      explanation: gapReport.explanation,
+    })
+
+    setToastMessage({
+      type: 'success',
+      text: `SkillBridge verified ${assessmentSkill.name}: ${evaluation.percentage}% ${proficiency}.`,
+    })
+  }
+
+  const openAssessmentForSkill = (skill, mode = 'assessment') => {
+    if (mode === 'result' && skill) {
+      setAssessmentSkill(skill)
+      setAssessmentQuestions([])
+      setAssessmentAnswers({})
+      setAssessmentQuestionIndex(0)
+      setAssessmentSubmitted(true)
+      setAssessmentResult({
+        skill: skill.name,
+        score: skill.score || 0,
+        total: 10,
+        percentage: skill.percentage || 0,
+        proficiency: skill.proficiency || classifyProficiency(skill.percentage || 0),
+        skillGaps: Array.isArray(skill.skillGaps) ? skill.skillGaps : [],
+        recommendations: Array.isArray(skill.recommendations) ? skill.recommendations : [],
+        explanation: `Your assessment indicates that you have a good understanding of ${skill.name} fundamentals but need improvement in ${Array.isArray(skill.skillGaps) && skill.skillGaps.length ? skill.skillGaps.join(' and ') : 'your foundational skill areas'}.`,
+      })
+      return
+    }
+
+    const questions = getAssessmentQuestions(skill.name)
+    setAssessmentSkill(skill)
+    setAssessmentQuestions(questions)
+    setAssessmentAnswers({})
+    setAssessmentQuestionIndex(0)
+    setAssessmentSubmitted(false)
+    setAssessmentResult(null)
+  }
+
   const handleSaveProfile = () => {
     saveStudentProfile(profile)
     setToastMessage({
@@ -660,6 +783,8 @@ export default function StudentProfile() {
                   {currentSkills.map((skill, index) => {
                     const skillKey = skill.id || `skill-item-${index}-${skill.name}`
                     const percent = proficiencyPercent[skill.proficiency] || 50
+                    const verified = skill.verified || skill.status === 'verified'
+                    const assessmentRequired = !verified
                     return (
                       <div
                         key={skillKey}
@@ -671,17 +796,25 @@ export default function StudentProfile() {
                               {skill.name}
                             </span>
                             <div className="mt-1 flex items-center gap-2">
-                              <span
-                                className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                                  proficiencyBadgeColors[skill.proficiency] ||
-                                  'bg-slate-100 text-slate-700'
-                                }`}
-                              >
-                                {skill.proficiency}
-                              </span>
-                              <span className="text-[11px] text-slate-400">
-                                {percent}% level
-                              </span>
+                              {verified ? (
+                                <>
+                                  <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                    ✓ Verified
+                                  </span>
+                                  <span className="text-[11px] text-slate-500">
+                                    {skill.score ?? skill.percentage ?? percent}%
+                                  </span>
+                                  <span className="text-[11px] text-slate-500">
+                                    {skill.proficiency || 'Intermediate'}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                                    Assessment Required
+                                  </span>
+                                </>
+                              )}
                             </div>
                           </div>
 
@@ -695,7 +828,35 @@ export default function StudentProfile() {
                           </button>
                         </div>
 
-                        {/* Progress meter */}
+                        {verified ? (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openAssessmentForSkill(skill, 'result')}
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-navy-900 hover:border-accent hover:text-accent"
+                            >
+                              View Result
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openAssessmentForSkill(skill, 'result')}
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-navy-900 hover:border-accent hover:text-accent"
+                            >
+                              View Skill Gap
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openAssessmentForSkill(skill)}
+                              className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-black text-white hover:bg-accent-light"
+                            >
+                              Take Assessment
+                            </button>
+                          </div>
+                        )}
+
                         <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                           <div
                             className={`h-full rounded-full transition-all duration-300 ${
@@ -711,7 +872,6 @@ export default function StudentProfile() {
                           />
                         </div>
 
-                        {/* Inline Proficiency Changer */}
                         <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
                           <span className="text-[11px] text-slate-500 font-medium">
                             Change level:
@@ -1283,6 +1443,218 @@ export default function StudentProfile() {
           </div>
         </div>
       </div>
+
+      {assessmentSkill && (
+        <section className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 px-4">
+          <div className="w-full max-w-3xl rounded-3xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <div>
+                <div className="text-[11px] font-black uppercase tracking-widest text-accent">
+                  SkillBridge Verified Skill Assessment
+                </div>
+                <h2 className="mt-1 text-xl font-black text-navy-900">
+                  {assessmentSkill.name} Skill Assessment
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAssessmentSkill(null)
+                  setAssessmentQuestions([])
+                  setAssessmentAnswers({})
+                  setAssessmentResult(null)
+                  setAssessmentSubmitted(false)
+                  setAssessmentQuestionIndex(0)
+                }}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Close
+              </button>
+            </div>
+
+            {!assessmentResult && (
+              <div className="px-6 py-5">
+                {assessmentQuestions.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/40 p-5 text-center">
+                    <p className="text-sm font-bold text-navy-900">
+                      No assessment questions are available for this skill yet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssessmentSkill(null)
+                        setAssessmentQuestions([])
+                        setAssessmentAnswers({})
+                        setAssessmentResult(null)
+                        setAssessmentSubmitted(false)
+                        setAssessmentQuestionIndex(0)
+                      }}
+                      className="mt-4 rounded-xl bg-navy-900 px-4 py-2 text-xs font-black text-white hover:bg-navy-800"
+                    >
+                      Close
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="mb-4 flex items-center justify-between gap-3">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          {assessmentQuestions.length} questions
+                        </span>
+                        <div className="mt-1 h-2 w-52 overflow-hidden rounded-full bg-slate-100">
+                          <div className="h-full rounded-full bg-accent" style={{ width: `${((assessmentQuestionIndex + 1) / Math.max(assessmentQuestions.length, 1)) * 100}%` }} />
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-sky-50 px-3 py-1 text-[11px] font-black text-sky-700">
+                        Question {Math.min(assessmentQuestionIndex + 1, Math.max(assessmentQuestions.length, 1))} of {assessmentQuestions.length}
+                      </span>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50/40 p-5">
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-black uppercase text-amber-700">
+                          {assessmentQuestions[assessmentQuestionIndex].difficulty}
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-black uppercase text-slate-600">
+                          {assessmentQuestions[assessmentQuestionIndex].topic}
+                        </span>
+                      </div>
+                      <h3 className="mt-4 text-lg font-extrabold text-navy-900">
+                        {assessmentQuestions[assessmentQuestionIndex].question}
+                      </h3>
+                      <div className="mt-4 grid gap-3">
+                        {assessmentQuestions[assessmentQuestionIndex].options.map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            onClick={() => handleAssessmentAnswer(assessmentQuestions[assessmentQuestionIndex].id, option)}
+                            className={`rounded-xl border px-4 py-3 text-left text-sm font-semibold transition ${
+                              assessmentAnswers[assessmentQuestions[assessmentQuestionIndex].id] === option
+                                ? 'border-accent bg-accent/10 text-accent'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-accent hover:text-accent'
+                            }`}
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="mt-5 flex items-center justify-between">
+                        <button
+                          type="button"
+                          disabled={assessmentQuestionIndex === 0}
+                          onClick={() => setAssessmentQuestionIndex((current) => Math.max(current - 1, 0))}
+                          className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Previous
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = assessmentQuestionIndex + 1
+                            if (next >= assessmentQuestions.length) {
+                              submitAssessment()
+                            } else {
+                              setAssessmentQuestionIndex(next)
+                            }
+                          }}
+                          className="rounded-xl bg-accent px-4 py-2 text-xs font-black text-white hover:bg-accent-light"
+                        >
+                          {assessmentQuestionIndex === assessmentQuestions.length - 1 ? 'Submit Assessment' : 'Next'}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {assessmentResult && (
+              <div className="px-6 py-5">
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-[11px] font-black uppercase tracking-wider text-emerald-700">
+                        SkillBridge Verified Skill Assessment
+                      </div>
+                      <h3 className="mt-1 text-2xl font-black text-navy-900">
+                        {assessmentResult.skill} Assessment Result
+                      </h3>
+                    </div>
+                    <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-black text-emerald-700">
+                      ✓ Verified
+                    </span>
+                  </div>
+
+                  <div className="mt-4 grid gap-3 sm:grid-cols-4">
+                    <div className="rounded-xl border border-white bg-white p-3">
+                      <span className="text-[11px] font-bold uppercase text-slate-500">Skill</span>
+                      <div className="mt-1 font-black text-navy-900">{assessmentResult.skill}</div>
+                    </div>
+                    <div className="rounded-xl border border-white bg-white p-3">
+                      <span className="text-[11px] font-bold uppercase text-slate-500">Score</span>
+                      <div className="mt-1 font-black text-navy-900">{assessmentResult.score}</div>
+                    </div>
+                    <div className="rounded-xl border border-white bg-white p-3">
+                      <span className="text-[11px] font-bold uppercase text-slate-500">Percentage</span>
+                      <div className="mt-1 font-black text-navy-900">{assessmentResult.percentage}%</div>
+                    </div>
+                    <div className="rounded-xl border border-white bg-white p-3">
+                      <span className="text-[11px] font-bold uppercase text-slate-500">Proficiency</span>
+                      <div className="mt-1 font-black text-navy-900">{assessmentResult.proficiency}</div>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4">
+                    <div className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                      AI Skill Gap Analysis
+                    </div>
+                    <div className="mt-3">
+                      <div className="text-sm font-black text-navy-900">Skill Gaps Detected</div>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {(assessmentResult.skillGaps || []).length > 0 ? (
+                          assessmentResult.skillGaps.map((gap) => (
+                            <span key={gap} className="rounded-full bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-700 border border-amber-200">{gap}</span>
+                          ))
+                        ) : (
+                          <span className="text-[11px] font-medium text-slate-500">No major gaps detected.</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="mt-4">
+                      <div className="text-sm font-black text-navy-900">Recommended Learning Areas</div>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {(assessmentResult.recommendations || []).map((rec, i) => (
+                          <span key={rec} className="rounded-full bg-sky-50 px-3 py-1 text-[11px] font-bold text-sky-700 border border-sky-200">{i + 1}. {rec}</span>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="mt-4 text-sm font-medium text-slate-600">
+                      {assessmentResult.explanation}
+                    </p>
+                  </div>
+
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssessmentSkill(null)
+                        setAssessmentQuestions([])
+                        setAssessmentAnswers({})
+                        setAssessmentResult(null)
+                        setAssessmentSubmitted(false)
+                        setAssessmentQuestionIndex(0)
+                      }}
+                      className="rounded-xl bg-navy-900 px-4 py-2 text-xs font-black text-white hover:bg-navy-800"
+                    >
+                      Close Result
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Resume Document Viewer Modal */}
       <ResumeModal
